@@ -6,7 +6,7 @@ import { useState } from "react";
 import { AuthShell, ErrorBox, FieldIcon } from "@/components/AuthShell";
 import { Icon, Logo } from "@/components/Icon";
 import { PasswordField } from "@/components/PasswordField";
-import { login, registerUser } from "@/lib/storage";
+import { signUp } from "@/lib/auth";
 
 export function RegisterScreen({ base }: { base: string }) {
   const router = useRouter();
@@ -16,8 +16,9 @@ export function RegisterScreen({ base }: { base: string }) {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [notice, setNotice] = useState("");
 
-  function onSubmit(e: React.FormEvent) {
+  async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     const n = name.trim();
     const m = email.trim();
@@ -27,16 +28,16 @@ export function RegisterScreen({ base }: { base: string }) {
     if (password !== confirm) return setError("Mật khẩu xác nhận chưa khớp.");
 
     setError("");
+    setNotice("");
     setLoading(true);
-    setTimeout(() => {
-      if (registerUser({ name: n, email: m, password }) === "exists") {
-        setLoading(false);
-        setError("Email này đã được đăng ký. Hãy đăng nhập.");
-        return;
-      }
-      login(m, password);
-      router.push(`${base}/tasks`);
-    }, 600);
+    const result = await signUp(n, m, password);
+    setLoading(false);
+    if (!result.ok) return setError(result.message);
+    if (result.needsConfirm) {
+      setNotice("Đã gửi email xác nhận. Hãy bấm liên kết trong hộp thư rồi đăng nhập.");
+      return;
+    }
+    router.push(`${base}/tasks`);
   }
 
   return (
@@ -51,6 +52,12 @@ export function RegisterScreen({ base }: { base: string }) {
       </header>
 
       {error && <ErrorBox message={error} />}
+      {notice && (
+        <div role="status" className="rounded-md bg-success-tint border border-success/30 px-lg py-md flex items-start gap-sm">
+          <Icon name="mark_email_read" className="text-on-success-container shrink-0 mt-xs" />
+          <p className="text-body-md text-on-success-container">{notice}</p>
+        </div>
+      )}
 
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-md">
         <div className="flex flex-col gap-xs">

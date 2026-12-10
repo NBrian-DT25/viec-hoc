@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Icon, Logo } from "@/components/Icon";
-import { getSession, loadTasks, logout, saveTasks, type Task } from "@/lib/storage";
+import { getSessionEmail, signOut } from "@/lib/auth";
+import { createTask, deleteTask, fetchTasks, updateTask, type Task } from "@/lib/tasks";
+import { formatDue, formatRemaining, fromLocalInput, getUrgency, nowLocalInput, toLocalInput, type Urgency } from "@/lib/deadline";
 
 type Filter = "all" | "active" | "done";
 type ViewState = "list" | "loading" | "empty" | "error";
@@ -15,6 +17,20 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "done", label: "Đã xong" },
 ];
 
+const CARD_TONE: Record<Urgency, string> = {
+  none: "bg-surface-card border border-outline-subtle",
+  later: "bg-surface-card border border-outline-subtle",
+  soon: "bg-warning-tint border-2 border-warning",
+  overdue: "bg-error-tint border-2 border-error/60",
+};
+
+const BADGE_TONE: Record<Urgency, string> = {
+  none: "",
+  later: "bg-surface-subtle text-on-surface-muted",
+  soon: "bg-warning text-on-primary",
+  overdue: "bg-error text-on-error",
+};
+
 const valid = (s: string) => s.length >= 1 && s.length <= 120;
 
 export function TasksScreen({ base }: { base: string }) {
@@ -22,45 +38,104 @@ export function TasksScreen({ base }: { base: string }) {
   const [email, setEmail] = useState<string | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [filter, setFilter] = useState<Filter>("all");
-  const [view, setView] = useState<ViewState>("list");
+  const [view, setView] = useState<ViewState>("loading");
   const [newTitle, setNewTitle] = useState("");
   const [addError, setAddError] = useState(false);
+  const [newDue, setNewDue] = useState("");
+  const [dueError, setDueError] = useState("");
+  const [editDue, setEditDue] = useState("");
+  const [now, setNow] = useState(0);
+  const [actionError, setActionError] = useState("");
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [deleting, setDeleting] = useState<Task | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
-  // Bảo vệ trang: chưa đăng nhập thì chuyển về /login
-  useEffect(() => {
-    const session = getSession();
-    if (!session) {
-      router.replace(`${base}/login`);
-      return;
+  async function load() {
+    setView("loading");
+    try {
+      setTasks(await fetchTasks());
+      setView("list");
+    } catch {
+      setView("error");
     }
-    setEmail(session);
-    setTasks(loadTasks(session));
-  }, [router, base]);
-
-  function update(next: Task[]) {
-    setTasks(next);
-    if (email) saveTasks(email, next);
   }
 
-  function addTask(e: React.FormEvent) {
+  // Bảo vệ trang: chưa đăng nhập thì chuyển về /login, rồi tải công việc từ Supabase
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const session = await getSessionEmail();
+      if (!active) return;
+      if (!session) {
+        router.replace(`${base}/login`);
+        return;
+      }
+      setEmail(session);
+      try {
+        const data = await fetchTasks();
+        if (!active) return;
+        setTasks(data);
+        setView("list");
+      } catch {
+        if (active) setView("error");
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [router, base]);
+
+  useEffect(() => {
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+
+  async function run(action: () => Promise<void>) {
+    setActionError("");
+    try {
+      await action();
+    } catch {
+      setActionError("Thao tác chưa thành công. Vui lòng thử lại.");
+    }
+  }
+
+  async function addTask(e: React.FormEvent) {
     e.preventDefault();
     const title = newTitle.trim();
     if (!valid(title)) return setAddError(true);
     setAddError(false);
-    update([{ id: Date.now(), title, done: false }, ...tasks]);
-    setNewTitle("");
-    setView("list");
+    const dueAt = fromLocalInput(newDue);
+    if (newDue && (!dueAt || new Date(dueAt).getTime() <= Date.now())) {
+      return setDueError("Hạn chót phải là thời điểm trong tương lai");
+    }
+    setDueError("");
+    await run(async () => {
+      const created = await createTask(title, dueAt);
+      setTasks((cur) => [created, ...cur]);
+      setNewTitle("");
+      setNewDue("");
+      setView("list");
+    });
   }
 
-  function saveEdit(id: number) {
+  async function toggleTask(task: Task) {
+    await run(async () => {
+      await updateTask(task.id, { done: !task.done });
+      setTasks((cur) => cur.map((t) => (t.id === task.id ? { ...t, done: !t.done } : t)));
+    });
+  }
+
+  async function saveEdit(id: number) {
     const title = editTitle.trim();
     if (!valid(title)) return;
-    update(tasks.map((t) => (t.id === id ? { ...t, title } : t)));
-    setEditingId(null);
+    const due_at = fromLocalInput(editDue);
+    await run(async () => {
+      await updateTask(id, { title, due_at });
+      setTasks((cur) => cur.map((t) => (t.id === id ? { ...t, title, due_at } : t)));
+      setEditingId(null);
+    });
   }
 
   function askDelete(task: Task) {
@@ -68,14 +143,19 @@ export function TasksScreen({ base }: { base: string }) {
     dialogRef.current?.showModal();
   }
 
-  function confirmDelete() {
-    if (deleting) update(tasks.filter((t) => t.id !== deleting.id));
+  async function confirmDelete() {
+    const target = deleting;
     setDeleting(null);
     dialogRef.current?.close();
+    if (!target) return;
+    await run(async () => {
+      await deleteTask(target.id);
+      setTasks((cur) => cur.filter((t) => t.id !== target.id));
+    });
   }
 
-  function handleLogout() {
-    logout();
+  async function handleLogout() {
+    await signOut();
     router.push(`${base}/login`);
   }
 
@@ -84,6 +164,19 @@ export function TasksScreen({ base }: { base: string }) {
   const filtered = tasks.filter((t) =>
     filter === "active" ? !t.done : filter === "done" ? t.done : true,
   );
+
+  // Việc chưa xong còn dưới 24 giờ (hoặc quá hạn) được đẩy lên đầu, theo hạn gần nhất
+  const urgencyOf = (t: Task) => getUrgency(t, now);
+  const isUrgent = (t: Task) => ["soon", "overdue"].includes(urgencyOf(t));
+  const sorted = [...filtered].sort((a, b) => {
+    const ua = isUrgent(a);
+    const ub = isUrgent(b);
+    if (ua !== ub) return ua ? -1 : 1;
+    if (ua && ub) return new Date(a.due_at!).getTime() - new Date(b.due_at!).getTime();
+    return 0;
+  });
+  const overdueCount = tasks.filter((t) => urgencyOf(t) === "overdue").length;
+  const soonCount = tasks.filter((t) => urgencyOf(t) === "soon").length;
 
   let summary = `${filtered.length} công việc`;
   if (view === "loading") summary = "Đang tải...";
@@ -130,6 +223,26 @@ export function TasksScreen({ base }: { base: string }) {
                 Tên phải có 1–120 ký tự
               </p>
             )}
+            <div className="flex flex-col gap-sm pt-sm">
+              <label htmlFor="new-due" className="text-label-lg">
+                Hạn chót <span className="text-label-md text-on-surface-subtle font-normal">(không bắt buộc)</span>
+              </label>
+              <input
+                id="new-due"
+                type="datetime-local"
+                value={newDue}
+                min={nowLocalInput()}
+                onChange={(e) => {
+                  setNewDue(e.target.value);
+                  setDueError("");
+                }}
+                aria-invalid={!!dueError}
+                className="input @min-[40rem]:max-w-[18rem]"
+              />
+              {dueError && (
+                <p role="alert" className="text-label-md text-error">{dueError}</p>
+              )}
+            </div>
           </form>
         </section>
 
@@ -157,6 +270,40 @@ export function TasksScreen({ base }: { base: string }) {
           <span className="text-body-md text-on-surface-muted tabular-nums">{summary}</span>
         </section>
 
+        {actionError && (
+          <div role="alert" className="rounded-md bg-error-tint border border-error/20 px-lg py-md flex items-start gap-sm">
+            <Icon name="error" className="text-error shrink-0 mt-xs" />
+            <p className="text-body-md text-on-error-container">{actionError}</p>
+          </div>
+        )}
+
+        {view === "list" && (overdueCount > 0 || soonCount > 0) && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`rounded-lg border-2 px-lg py-md flex items-start gap-md ${
+              overdueCount > 0 ? "bg-error-tint border-error/40" : "bg-warning-tint border-warning/50"
+            }`}
+          >
+            <Icon
+              name={overdueCount > 0 ? "alarm_on" : "notifications_active"}
+              className={`text-title-lg shrink-0 ${overdueCount > 0 ? "text-error" : "text-warning"}`}
+            />
+            <div className="flex flex-col gap-xs">
+              {soonCount > 0 && (
+                <p className="text-label-lg text-on-warning-container">
+                  Có {soonCount} công việc sắp đến hạn trong 24 giờ tới
+                </p>
+              )}
+              {overdueCount > 0 && (
+                <p className="text-label-lg text-on-error-container">
+                  Có {overdueCount} công việc đã quá hạn
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
         <section aria-label="Danh sách công việc" className="flex flex-col gap-md">
           {view === "loading" &&
             [0, 1, 2].map((i) => (
@@ -181,7 +328,7 @@ export function TasksScreen({ base }: { base: string }) {
                 <p className="text-title-md">Không tải được dữ liệu</p>
                 <p className="text-body-md text-on-surface-muted">Vui lòng kiểm tra kết nối mạng và thử lại.</p>
               </div>
-              <button type="button" onClick={() => setView("list")} className="btn btn-primary">
+              <button type="button" onClick={load} className="btn btn-primary">
                 <Icon name="refresh" className="text-title-md" />
                 Thử lại
               </button>
@@ -198,9 +345,9 @@ export function TasksScreen({ base }: { base: string }) {
           )}
 
           {view === "list" &&
-            filtered.map((task) =>
+            sorted.map((task) =>
               editingId === task.id ? (
-                <article key={task.id} className="bg-surface-card rounded-lg border-2 border-primary px-lg @min-[40rem]:px-xl py-lg card-shadow flex flex-col @min-[40rem]:flex-row @min-[40rem]:items-center gap-md">
+                <article key={task.id} className="bg-surface-card rounded-lg border-2 border-primary px-lg @min-[40rem]:px-xl py-lg card-shadow flex flex-col gap-md">
                   <input
                     autoFocus
                     value={editTitle}
@@ -211,36 +358,71 @@ export function TasksScreen({ base }: { base: string }) {
                     }}
                     aria-label="Sửa tên công việc"
                     aria-invalid={!valid(editTitle.trim())}
-                    className="input flex-1"
+                    className="input"
                   />
-                  <div className="flex gap-sm shrink-0">
-                    <button type="button" onClick={() => saveEdit(task.id)} className="btn btn-primary px-lg">
-                      <Icon name="check" className="text-title-md" />
-                      Lưu
-                    </button>
-                    <button type="button" onClick={() => setEditingId(null)} className="btn btn-subtle">
-                      Hủy
-                    </button>
+                  <div className="flex flex-col @min-[40rem]:flex-row @min-[40rem]:items-center justify-between gap-md">
+                    <div className="flex flex-col gap-xs">
+                      <label htmlFor={`edit-due-${task.id}`} className="text-label-md text-on-surface-muted">Hạn chót</label>
+                      <div className="flex items-center gap-sm">
+                        <input
+                          id={`edit-due-${task.id}`}
+                          type="datetime-local"
+                          value={editDue}
+                          onChange={(e) => setEditDue(e.target.value)}
+                          className="input @min-[40rem]:max-w-[16rem]"
+                        />
+                        {editDue && (
+                          <button type="button" onClick={() => setEditDue("")} className="btn btn-subtle px-md" aria-label="Xóa hạn chót">
+                            <Icon name="close" className="text-title-md" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex gap-sm shrink-0">
+                      <button type="button" onClick={() => saveEdit(task.id)} className="btn btn-primary px-lg">
+                        <Icon name="check" className="text-title-md" />
+                        Lưu
+                      </button>
+                      <button type="button" onClick={() => setEditingId(null)} className="btn btn-subtle">
+                        Hủy
+                      </button>
+                    </div>
                   </div>
                 </article>
               ) : (
-                <article key={task.id} className="bg-surface-card rounded-lg border border-outline-subtle px-lg @min-[40rem]:px-xl py-lg card-shadow flex flex-col @min-[40rem]:flex-row @min-[40rem]:items-center justify-between gap-md">
+                <article key={task.id} className={`rounded-lg px-lg @min-[40rem]:px-xl py-lg card-shadow flex flex-col @min-[40rem]:flex-row @min-[40rem]:items-center justify-between gap-md ${CARD_TONE[urgencyOf(task)]}`}>
                   <div className="flex items-center gap-md min-w-0 flex-1">
                     <button
                       type="button"
                       role="checkbox"
                       aria-checked={task.done}
                       aria-label={`${task.done ? "Bỏ đánh dấu hoàn thành" : "Đánh dấu hoàn thành"} ${task.title}`}
-                      onClick={() => update(tasks.map((t) => (t.id === task.id ? { ...t, done: !t.done } : t)))}
+                      onClick={() => toggleTask(task)}
                       className={`shrink-0 w-6 h-6 rounded-sm flex items-center justify-center transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
                         task.done ? "bg-success text-on-primary" : "border-2 border-outline bg-surface-card hover:border-primary"
                       }`}
                     >
                       {task.done && <Icon name="check" className="text-body-md" />}
                     </button>
-                    <span className={`text-body-md break-words min-w-0 ${task.done ? "text-on-surface-subtle line-through" : "text-on-surface"}`}>
-                      {task.title}
-                    </span>
+                    <div className="flex flex-col gap-xs min-w-0">
+                      <span className={`text-body-md break-words ${task.done ? "text-on-surface-subtle line-through" : "text-on-surface"} ${isUrgent(task) ? "font-semibold" : ""}`}>
+                        {task.title}
+                      </span>
+                      {task.due_at && (
+                        <div className="flex flex-wrap items-center gap-x-sm gap-y-xs text-label-md">
+                          {urgencyOf(task) !== "none" && (
+                            <span className={`inline-flex items-center gap-xs rounded-full px-md py-xs ${BADGE_TONE[urgencyOf(task)]}`}>
+                              <Icon name={urgencyOf(task) === "overdue" ? "alarm_on" : "schedule"} className="text-body-md" />
+                              {formatRemaining(task.due_at, now)}
+                            </span>
+                          )}
+                          <span className="text-on-surface-muted tabular-nums">
+                            <Icon name="event" className="text-body-md mr-xs" />
+                            {formatDue(task.due_at)}
+                          </span>
+                        </div>
+                      )}
+                    </div>
                   </div>
                   <footer className="flex items-center gap-sm shrink-0">
                     <button
@@ -248,6 +430,7 @@ export function TasksScreen({ base }: { base: string }) {
                       onClick={() => {
                         setEditingId(task.id);
                         setEditTitle(task.title);
+                        setEditDue(toLocalInput(task.due_at));
                       }}
                       className="btn btn-subtle gap-xs"
                     >

@@ -5,12 +5,10 @@ import { useEffect, useRef, useState } from "react";
 import { AuthShell, ErrorBox, FieldIcon } from "@/components/AuthShell";
 import { Icon } from "@/components/Icon";
 import { PasswordField } from "@/components/PasswordField";
-import { resetPassword, userExists } from "@/lib/storage";
+import { sendResetOtp, setNewPassword, verifyResetOtp } from "@/lib/auth";
 
 const OTP_LENGTH = 6;
 const OTP_SECONDS = 60;
-
-const newOtp = () => String(Math.floor(100000 + Math.random() * 900000));
 
 export function ForgotPasswordScreen({ base }: { base: string }) {
   const [step, setStep] = useState<"email" | "otp" | "reset" | "done">("email");
@@ -22,7 +20,6 @@ export function ForgotPasswordScreen({ base }: { base: string }) {
   const [confirmPass, setConfirmPass] = useState("");
 
   const [digits, setDigits] = useState<string[]>(Array(OTP_LENGTH).fill(""));
-  const [expectedOtp, setExpectedOtp] = useState("");
   const [expiresAt, setExpiresAt] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState(0);
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
@@ -39,7 +36,6 @@ export function ForgotPasswordScreen({ base }: { base: string }) {
   const expired = step === "otp" && secondsLeft === 0;
 
   function issueOtp() {
-    setExpectedOtp(newOtp());
     setExpiresAt(Date.now() + OTP_SECONDS * 1000);
     setSecondsLeft(OTP_SECONDS);
     setDigits(Array(OTP_LENGTH).fill(""));
@@ -47,23 +43,19 @@ export function ForgotPasswordScreen({ base }: { base: string }) {
     setTimeout(() => inputs.current[0]?.focus(), 0);
   }
 
-  function sendEmail(e: React.FormEvent) {
-    e.preventDefault();
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
+  async function sendEmail(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (!/^S+@S+.S+$/.test(email.trim())) {
       setError("Vui lòng nhập địa chỉ email hợp lệ.");
-      return;
-    }
-    if (!userExists(email.trim())) {
-      setError("Email này chưa được đăng ký tài khoản.");
       return;
     }
     setError("");
     setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
-      setStep("otp");
-      issueOtp();
-    }, 600);
+    const result = await sendResetOtp(email.trim());
+    setLoading(false);
+    if (!result.ok) return setError(result.message);
+    setStep("otp");
+    issueOtp();
   }
 
   function setDigit(i: number, value: string) {
@@ -89,27 +81,33 @@ export function ForgotPasswordScreen({ base }: { base: string }) {
     if (e.key === "ArrowRight" && i < OTP_LENGTH - 1) inputs.current[i + 1]?.focus();
   }
 
-  function verify(e: React.FormEvent) {
+  async function verify(e: React.FormEvent) {
     e.preventDefault();
-    if (expired) return;
+    if (expired || loading) return;
     const code = digits.join("");
     if (code.length < OTP_LENGTH) return setError("Vui lòng nhập đủ 6 số.");
-    if (code !== expectedOtp) {
-      setError("Mã OTP chưa đúng. Vui lòng kiểm tra lại.");
+    setError("");
+    setLoading(true);
+    const result = await verifyResetOtp(email.trim(), code);
+    setLoading(false);
+    if (!result.ok) {
+      setError(result.message);
       setDigits(Array(OTP_LENGTH).fill(""));
       inputs.current[0]?.focus();
       return;
     }
-    setError("");
     setStep("reset");
   }
 
-  function submitReset(e: React.FormEvent) {
+  async function submitReset(e: React.FormEvent) {
     e.preventDefault();
     if (newPass.length < 6) return setError("Mật khẩu cần có ít nhất 6 ký tự.");
     if (newPass !== confirmPass) return setError("Mật khẩu xác nhận chưa khớp.");
-    if (!resetPassword(email.trim(), newPass)) return setError("Không tìm thấy tài khoản. Vui lòng thử lại.");
     setError("");
+    setLoading(true);
+    const result = await setNewPassword(newPass);
+    setLoading(false);
+    if (!result.ok) return setError(result.message);
     setStep("done");
   }
 
@@ -154,14 +152,6 @@ export function ForgotPasswordScreen({ base }: { base: string }) {
 
       {step === "otp" && (
         <form onSubmit={verify} noValidate className="flex flex-col gap-lg">
-          {/* Chưa có dịch vụ email thật nên hiển thị mã để thử nghiệm */}
-          {!expired && (
-            <p className="rounded-md bg-surface-subtle px-lg py-md text-label-md text-on-surface-muted text-center">
-              Chế độ thử nghiệm — mã OTP của bạn:{" "}
-              <span className="text-label-lg text-on-surface tracking-widest tabular-nums">{expectedOtp}</span>
-            </p>
-          )}
-
           <div role="group" aria-label="Mã OTP 6 số" className="flex justify-center gap-sm">
             {digits.map((d, i) => (
               <input
@@ -188,11 +178,11 @@ export function ForgotPasswordScreen({ base }: { base: string }) {
             {expired ? "Mã OTP đã hết hạn." : <>Mã hết hạn sau <span className="text-label-lg text-on-surface">{secondsLeft}s</span></>}
           </p>
 
-          <button type="submit" disabled={expired} className="btn btn-primary w-full">
-            <Icon name="verified_user" className="text-title-md" />
-            Xác nhận
+          <button type="submit" disabled={expired || loading} className="btn btn-primary w-full">
+            <Icon name={loading ? "progress_activity" : "verified_user"} className={`text-title-md ${loading ? "animate-spin" : ""}`} />
+            {loading ? "Đang kiểm tra..." : "Xác nhận"}
           </button>
-          <button type="button" onClick={issueOtp} disabled={!expired} className="btn btn-secondary w-full">
+          <button type="button" onClick={() => sendEmail()} disabled={!expired || loading} className="btn btn-secondary w-full">
             <Icon name="refresh" className="text-title-md" />
             {expired ? "Gửi lại mã" : `Gửi lại mã sau ${secondsLeft}s`}
           </button>
@@ -213,9 +203,9 @@ export function ForgotPasswordScreen({ base }: { base: string }) {
         <form onSubmit={submitReset} noValidate className="flex flex-col gap-lg">
           <PasswordField id="new-password" label="Mật khẩu mới" value={newPass} onChange={setNewPass} placeholder="Tối thiểu 6 ký tự" autoComplete="new-password" />
           <PasswordField id="confirm-password" label="Xác nhận mật khẩu mới" icon="verified_user" value={confirmPass} onChange={setConfirmPass} placeholder="Nhập lại mật khẩu mới" autoComplete="new-password" />
-          <button type="submit" className="btn btn-primary w-full">
-            <Icon name="save" className="text-title-md" />
-            Lưu mật khẩu mới
+          <button type="submit" disabled={loading} className="btn btn-primary w-full">
+            <Icon name={loading ? "progress_activity" : "save"} className={`text-title-md ${loading ? "animate-spin" : ""}`} />
+            {loading ? "Đang lưu..." : "Lưu mật khẩu mới"}
           </button>
         </form>
       )}

@@ -6,7 +6,8 @@ import { useEffect, useState } from "react";
 import { AuthShell, ErrorBox, FieldIcon } from "@/components/AuthShell";
 import { Icon, Logo } from "@/components/Icon";
 import { PasswordField } from "@/components/PasswordField";
-import { getLockUntil, login, LOCK_SECONDS, MAX_ATTEMPTS, recordFailedLogin, resetLoginGuard } from "@/lib/storage";
+import { signIn } from "@/lib/auth";
+import { getLockUntil, LOCK_SECONDS, MAX_ATTEMPTS, recordFailedLogin, resetLoginGuard } from "@/lib/loginGuard";
 
 export function LoginScreen({ base }: { base: string }) {
   const router = useRouter();
@@ -44,7 +45,7 @@ export function LoginScreen({ base }: { base: string }) {
     return () => clearInterval(id);
   }, [lockUntil]);
 
-  function onSubmit(e: React.FormEvent) {
+  async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (locked) return;
     if (!email.trim() || !password) {
@@ -53,21 +54,25 @@ export function LoginScreen({ base }: { base: string }) {
     }
     setError("");
     setLoading(true);
-    setTimeout(() => {
-      if (login(email.trim(), password)) {
-        resetLoginGuard();
-        router.push(`${base}/tasks`);
-      } else {
-        setLoading(false);
-        const { remaining, lockUntil: until } = recordFailedLogin();
-        if (until) {
-          setPassword("");
-          setLockUntil(until);
-        } else {
-          setError(`Email hoặc mật khẩu chưa đúng. Bạn còn ${remaining} lần thử.`);
-        }
-      }
-    }, 600);
+    const result = await signIn(email.trim(), password);
+    if (result.ok) {
+      resetLoginGuard();
+      router.push(`${base}/tasks`);
+      return;
+    }
+    setLoading(false);
+    // Chỉ tính vào số lần sai khi sai thông tin đăng nhập
+    if (result.message !== "invalid") {
+      setError(result.message);
+      return;
+    }
+    const { remaining, lockUntil: until } = recordFailedLogin();
+    if (until) {
+      setPassword("");
+      setLockUntil(until);
+    } else {
+      setError(`Email hoặc mật khẩu chưa đúng. Bạn còn ${remaining} lần thử.`);
+    }
   }
 
   return (
