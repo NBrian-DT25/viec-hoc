@@ -1,0 +1,173 @@
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quên mật khẩu — Việc học của tôi</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#2563EB',
+        'primary-hover': '#1D4ED8',
+        'primary-tint': '#EEF0FF',
+        'on-primary': '#FFFFFF',
+        'success': '#16A34A',
+        'success-tint': '#ECFDF3',
+        'on-success': '#002109',
+        'on-success-container': '#005320',
+        'error': '#DC2626',
+        'error-hover': '#B91C1C',
+        'error-tint': '#FFEDEA',
+        'on-error': '#FFFFFF',
+        'on-error-container': '#93000B',
+        'surface': '#F8FAFC',
+        'surface-card': '#FFFFFF',
+        'surface-subtle': '#F1F5F9',
+        'on-surface': '#0F172A',
+        'on-surface-muted': '#475569',
+        'on-surface-subtle': '#627188',
+        'outline': '#CBD5E1',
+        'outline-subtle': '#E2E8F0',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+        '3xl': '48px',
+      },
+      fontFamily: {
+        'headline': ['"Be Vietnam Pro"', 'sans-serif'],
+        'title': ['"Be Vietnam Pro"', 'sans-serif'],
+        'body': ['"Be Vietnam Pro"', 'sans-serif'],
+        'label': ['"Be Vietnam Pro"', 'sans-serif'],
+      },
+      fontSize: {
+        'headline-lg': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-md': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'title-lg': ['20px', { lineHeight: '28px', fontWeight: '600' }],
+        'title-md': ['18px', { lineHeight: '26px', fontWeight: '600' }],
+        'body-lg': ['18px', { lineHeight: '28px', fontWeight: '400' }],
+        'body-md': ['16px', { lineHeight: '24px', fontWeight: '400' }],
+        'label-lg': ['16px', { lineHeight: '22px', fontWeight: '600' }],
+        'label-md': ['14px', { lineHeight: '20px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .card-shadow { box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 8px 24px rgba(15, 23, 42, 0.04); }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col items-center justify-center px-xl py-3xl" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <main class="w-full max-w-md flex flex-col gap-xl">
+      <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-surface-card rounded-lg border border-outline-subtle p-2xl card-shadow flex flex-col gap-xl">
+        <header class="flex flex-col items-center text-center gap-sm">
+          <div class="w-14 h-14 rounded-lg bg-primary-tint text-primary flex items-center justify-center mb-xs">
+            <span class="material-symbols-outlined text-headline-lg" aria-hidden="true">lock_reset</span>
+          </div>
+          <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Quên mật khẩu</h1>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-muted text-pretty">
+            Nhập email sinh viên của bạn để nhận liên kết đặt lại mật khẩu mới.
+          </p>
+        </header>
+
+        <div id="forgot-error-box" role="alert" class="hidden rounded-md bg-error-tint border border-error/20 px-lg py-md flex items-start gap-sm">
+          <span class="material-symbols-outlined text-error shrink-0 mt-xs" aria-hidden="true">error</span>
+          <p id="forgot-error-text" data-design-text-token="body-md" class="font-body text-body-md text-on-error-container">
+            Vui lòng nhập địa chỉ email hợp lệ.
+          </p>
+        </div>
+
+        <div id="forgot-success-box" role="status" class="hidden rounded-md bg-success-tint border border-success/30 px-lg py-md flex items-start gap-sm">
+          <span class="material-symbols-outlined text-on-success-container shrink-0 mt-xs" aria-hidden="true">mark_email_read</span>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-on-success-container">
+            Đã gửi hướng dẫn đặt lại mật khẩu. Vui lòng kiểm tra hộp thư của bạn.
+          </p>
+        </div>
+
+        <form id="forgot-form" class="flex flex-col gap-lg" novalidate>
+          <label class="flex flex-col gap-sm">
+            <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Email</span>
+            <div class="relative flex items-center">
+              <span class="material-symbols-outlined absolute left-md text-on-surface-subtle pointer-events-none" aria-hidden="true">mail</span>
+              <input id="forgot-email-input" type="email" value="24521228@gm.uit.edu.vn" placeholder="24521228@gm.uit.edu.vn" inputmode="email" autocomplete="email" class="w-full min-h-11 pl-3xl pr-lg py-sm rounded-md bg-surface-card border border-outline text-body-md text-on-surface placeholder:text-on-surface-subtle focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-colors duration-state-change">
+            </div>
+          </label>
+
+          <button id="forgot-submit-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="submit" class="w-full inline-flex items-center justify-center gap-sm min-h-11 px-xl py-md rounded-md bg-primary text-on-primary font-label text-label-lg hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">send</span>
+            <span id="forgot-btn-label" data-design-text-token="label-lg">Gửi liên kết đặt lại</span>
+          </button>
+        </form>
+
+        <footer class="pt-md border-t border-outline-subtle text-center">
+          <a href="../login-desktop/DangNhapDesktop.html" class="inline-flex items-center justify-center gap-xs min-h-11 px-md font-label text-label-lg text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-md">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+            <span data-design-text-token="label-lg">Quay lại đăng nhập</span>
+          </a>
+        </footer>
+      </article>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const form = document.getElementById('forgot-form');
+      const emailInput = document.getElementById('forgot-email-input');
+      const errorBox = document.getElementById('forgot-error-box');
+      const successBox = document.getElementById('forgot-success-box');
+      const submitBtn = document.getElementById('forgot-submit-btn');
+      const btnLabel = document.getElementById('forgot-btn-label');
+
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        const email = emailInput.value.trim();
+        if (!email || !email.includes('@')) {
+          successBox.classList.add('hidden');
+          errorBox.classList.remove('hidden');
+          return;
+        }
+        errorBox.classList.add('hidden');
+        submitBtn.disabled = true;
+        btnLabel.textContent = 'Đang gửi yêu cầu...';
+        setTimeout(function () {
+          submitBtn.disabled = false;
+          btnLabel.textContent = 'Gửi liên kết đặt lại';
+          successBox.classList.remove('hidden');
+        }, 1200);
+      });
+    })();
+  </script>
+
+
+</body></html>
