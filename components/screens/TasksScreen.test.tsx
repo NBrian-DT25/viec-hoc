@@ -135,3 +135,37 @@ describe("Thông báo việc sắp đến hạn", () => {
     expect(screen.queryByText(/sắp đến hạn/)).not.toBeInTheDocument();
   });
 });
+
+describe("Khóa nút khi đang xử lý", () => {
+  it("bấm Thêm thì nút bị khóa đến khi database trả lời, bấm đúp không tạo việc trùng", async () => {
+    let resolveCreate!: (v: unknown) => void;
+    mocks.createTask.mockReturnValue(new Promise((r) => (resolveCreate = r)));
+    render(<TasksScreen base="/desktop" />);
+    await screen.findByText("Đọc bài React");
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Tên công việc"), "Việc bấm đúp");
+
+    await user.click(screen.getByRole("button", { name: /Thêm công việc/ }));
+    const busyButton = await screen.findByRole("button", { name: /Đang xử lý/ });
+    expect(busyButton).toBeDisabled();
+
+    await user.click(busyButton); // bấm lần hai khi đang chờ
+    expect(mocks.createTask).toHaveBeenCalledTimes(1);
+
+    resolveCreate({ id: 5, title: "Việc bấm đúp", done: false, due_at: null });
+    expect(await screen.findByRole("button", { name: /Thêm công việc/ })).toBeEnabled();
+    expect(screen.getAllByText("Việc bấm đúp")).toHaveLength(1);
+  });
+
+  it("khi đang xử lý, ô đánh dấu hoàn thành cũng bị khóa", async () => {
+    let resolveUpdate!: () => void;
+    mocks.updateTask.mockReturnValue(new Promise<void>((r) => (resolveUpdate = r)));
+    render(<TasksScreen base="/desktop" />);
+    await screen.findByText("Đọc bài React");
+    const box = screen.getByRole("checkbox", { name: /Đánh dấu hoàn thành Đọc bài React/ });
+    await userEvent.setup().click(box);
+    await vi.waitFor(() => expect(box).toBeDisabled());
+    resolveUpdate();
+    await vi.waitFor(() => expect(box).toBeEnabled());
+  });
+});
