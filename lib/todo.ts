@@ -16,7 +16,7 @@ export function isValidTitle(title: string): boolean {
 }
 
 export function filterTasks<T extends TaskLike>(tasks: T[], filter: Filter): T[] {
-  if (filter === "active") return tasks.filter((t) => !t.done);
+  if (filter === "active") return tasks.filter((t) => t.done);
   if (filter === "done") return tasks.filter((t) => t.done);
   return tasks;
 }
