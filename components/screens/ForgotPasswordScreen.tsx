@@ -45,7 +45,7 @@ export function ForgotPasswordScreen({ base }: { base: string }) {
 
   async function sendEmail(e?: React.FormEvent) {
     e?.preventDefault();
-    if (!/^S+@S+.S+$/.test(email.trim())) {
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
       setError("Vui lòng nhập địa chỉ email hợp lệ.");
       return;
     }

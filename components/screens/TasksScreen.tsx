@@ -6,9 +6,9 @@ import { useEffect, useRef, useState } from "react";
 import { Icon, Logo } from "@/components/Icon";
 import { getSessionEmail, signOut } from "@/lib/auth";
 import { createTask, deleteTask, fetchTasks, updateTask, type Task } from "@/lib/tasks";
+import { countUrgency, filterTasks, isValidTitle, sortByUrgency, type Filter } from "@/lib/todo";
 import { formatDue, formatRemaining, fromLocalInput, getUrgency, nowLocalInput, toLocalInput, type Urgency } from "@/lib/deadline";
 
-type Filter = "all" | "active" | "done";
 type ViewState = "list" | "loading" | "empty" | "error";
 
 const FILTERS: { key: Filter; label: string }[] = [
@@ -30,8 +30,6 @@ const BADGE_TONE: Record<Urgency, string> = {
   soon: "bg-warning text-on-primary",
   overdue: "bg-error text-on-error",
 };
-
-const valid = (s: string) => s.length >= 1 && s.length <= 120;
 
 export function TasksScreen({ base }: { base: string }) {
   const router = useRouter();
@@ -104,7 +102,7 @@ export function TasksScreen({ base }: { base: string }) {
   async function addTask(e: React.FormEvent) {
     e.preventDefault();
     const title = newTitle.trim();
-    if (!valid(title)) return setAddError(true);
+    if (!isValidTitle(title)) return setAddError(true);
     setAddError(false);
     const dueAt = fromLocalInput(newDue);
     if (newDue && (!dueAt || new Date(dueAt).getTime() <= Date.now())) {
@@ -129,7 +127,7 @@ export function TasksScreen({ base }: { base: string }) {
 
   async function saveEdit(id: number) {
     const title = editTitle.trim();
-    if (!valid(title)) return;
+    if (!isValidTitle(title)) return;
     const due_at = fromLocalInput(editDue);
     await run(async () => {
       await updateTask(id, { title, due_at });
@@ -161,22 +159,13 @@ export function TasksScreen({ base }: { base: string }) {
 
   if (!email) return null;
 
-  const filtered = tasks.filter((t) =>
-    filter === "active" ? !t.done : filter === "done" ? t.done : true,
-  );
+  const filtered = filterTasks(tasks, filter);
 
   // Việc chưa xong còn dưới 24 giờ (hoặc quá hạn) được đẩy lên đầu, theo hạn gần nhất
   const urgencyOf = (t: Task) => getUrgency(t, now);
-  const isUrgent = (t: Task) => ["soon", "overdue"].includes(urgencyOf(t));
-  const sorted = [...filtered].sort((a, b) => {
-    const ua = isUrgent(a);
-    const ub = isUrgent(b);
-    if (ua !== ub) return ua ? -1 : 1;
-    if (ua && ub) return new Date(a.due_at!).getTime() - new Date(b.due_at!).getTime();
-    return 0;
-  });
-  const overdueCount = tasks.filter((t) => urgencyOf(t) === "overdue").length;
-  const soonCount = tasks.filter((t) => urgencyOf(t) === "soon").length;
+  const isUrgent = (t: Task) => urgencyOf(t) === "soon" || urgencyOf(t) === "overdue";
+  const sorted = sortByUrgency(filtered, now);
+  const { overdue: overdueCount, soon: soonCount } = countUrgency(tasks, now);
 
   let summary = `${filtered.length} công việc`;
   if (view === "loading") summary = "Đang tải...";
@@ -357,7 +346,7 @@ export function TasksScreen({ base }: { base: string }) {
                       if (e.key === "Escape") setEditingId(null);
                     }}
                     aria-label="Sửa tên công việc"
-                    aria-invalid={!valid(editTitle.trim())}
+                    aria-invalid={!isValidTitle(editTitle)}
                     className="input"
                   />
                   <div className="flex flex-col @min-[40rem]:flex-row @min-[40rem]:items-center justify-between gap-md">

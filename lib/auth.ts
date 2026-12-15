@@ -25,6 +25,10 @@ export async function signIn(email: string, password: string): Promise<AuthResul
     if (msg.includes("secret api key") || msg.includes("forbidden")) {
       return fail("Khóa Supabase không hợp lệ. Hãy dùng khóa publishable trong .env.local.");
     }
+    // Lỗi 5xx: máy chủ xác thực của Supabase đang gặp sự cố, không phải do người dùng
+    if ((error.status ?? 0) >= 500) {
+      return fail("Máy chủ xác thực đang gặp sự cố. Vui lòng thử lại sau ít phút.");
+    }
     return fail("Không đăng nhập được lúc này. Vui lòng thử lại sau.");
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
