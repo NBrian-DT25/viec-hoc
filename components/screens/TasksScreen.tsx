@@ -44,6 +44,8 @@ export function TasksScreen({ base }: { base: string }) {
   const [editDue, setEditDue] = useState("");
   const [now, setNow] = useState(0);
   const [actionError, setActionError] = useState("");
+  const [busy, setBusy] = useState(false); // đang chờ Supabase trả lời: khóa các nút
+  const busyRef = useRef(false); // chặn bấm đúp ngay cả khi React chưa kịp vẽ lại
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [deleting, setDeleting] = useState<Task | null>(null);
@@ -91,11 +93,17 @@ export function TasksScreen({ base }: { base: string }) {
   }, []);
 
   async function run(action: () => Promise<void>) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
     setActionError("");
     try {
       await action();
     } catch {
       setActionError("Thao tác chưa thành công. Vui lòng thử lại.");
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
   }
 
@@ -202,9 +210,9 @@ export function TasksScreen({ base }: { base: string }) {
                 aria-describedby="new-task-error"
                 className="input flex-1"
               />
-              <button type="submit" className="btn btn-primary shrink-0">
-                <Icon name="add" className="text-title-lg" />
-                Thêm công việc
+              <button type="submit" disabled={busy} className="btn btn-primary shrink-0">
+                <Icon name={busy ? "progress_activity" : "add"} className={`text-title-lg ${busy ? "animate-spin" : ""}`} />
+                {busy ? "Đang xử lý..." : "Thêm công việc"}
               </button>
             </div>
             {addError && (
@@ -368,7 +376,7 @@ export function TasksScreen({ base }: { base: string }) {
                       </div>
                     </div>
                     <div className="flex gap-sm shrink-0">
-                      <button type="button" onClick={() => saveEdit(task.id)} className="btn btn-primary px-lg">
+                      <button type="button" disabled={busy} onClick={() => saveEdit(task.id)} className="btn btn-primary px-lg">
                         <Icon name="check" className="text-title-md" />
                         Lưu
                       </button>
@@ -386,6 +394,7 @@ export function TasksScreen({ base }: { base: string }) {
                       role="checkbox"
                       aria-checked={task.done}
                       aria-label={`${task.done ? "Bỏ đánh dấu hoàn thành" : "Đánh dấu hoàn thành"} ${task.title}`}
+                      disabled={busy}
                       onClick={() => toggleTask(task)}
                       className={`shrink-0 w-6 h-6 rounded-sm flex items-center justify-center transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
                         task.done ? "bg-success text-on-primary" : "border-2 border-outline bg-surface-card hover:border-primary"
@@ -473,7 +482,7 @@ export function TasksScreen({ base }: { base: string }) {
         </p>
         <div className="flex items-center justify-end gap-md">
           <button type="button" onClick={() => dialogRef.current?.close()} className="btn btn-subtle px-xl">Hủy</button>
-          <button type="button" onClick={confirmDelete} className="btn btn-danger">Xóa</button>
+          <button type="button" onClick={confirmDelete} disabled={busy} className="btn btn-danger">Xóa</button>
         </div>
       </dialog>
     </div>
