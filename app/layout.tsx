@@ -9,7 +9,7 @@ const beVietnamPro = Be_Vietnam_Pro({
 });
 
 export const metadata: Metadata = {
-  title: "Việc học của tôi",
+  title: "Việc học của tôi | Quản lý việc học mỗi ngày",
   description: "Quản lý việc học mỗi ngày",
 };
 
